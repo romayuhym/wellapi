@@ -9,7 +9,7 @@ from pydantic.main import IncEx
 from wellapi.convertors import CONVERTOR_TYPES
 from wellapi.datastructures import Default, DefaultPlaceholder
 from wellapi.dependencies.models import Dependant, ModelField
-from wellapi.dependencies.utils import solve_dependencies
+from wellapi.dependencies.utils import get_flat_dependant, solve_dependencies
 from wellapi.exceptions import (
     HTTPException,
     RequestValidationError,
@@ -100,33 +100,37 @@ def get_request_handler(
     else:
         actual_response_class = response_class
 
+    has_body_params = bool(get_flat_dependant(dependant).body_params)
+
     @functools.wraps(dependant.call)
     def app(request: RequestAPIGateway) -> ResponseAPIGateway:
         response: ResponseAPIGateway | None = None
-        try:
-            body: Any = request.json()
-        except json.JSONDecodeError as e:
-            validation_error = RequestValidationError(
-                [
-                    {
-                        "type": "json_invalid",
-                        "loc": ("body", e.pos),
-                        "msg": "JSON decode error",
-                        "input": {},
-                        "ctx": {"error": e.msg},
-                    }
-                ],
-                body=e.doc,
-            )
-            raise validation_error from e
-        except HTTPException:
-            # If a middleware raises an HTTPException, it should be raised again
-            raise
-        except Exception as e:
-            http_error = HTTPException(
-                status_code=400, detail="There was an error parsing the body"
-            )
-            raise http_error from e
+        body: Any = None
+        if has_body_params:
+            try:
+                body = request.json()
+            except json.JSONDecodeError as e:
+                validation_error = RequestValidationError(
+                    [
+                        {
+                            "type": "json_invalid",
+                            "loc": ("body", e.pos),
+                            "msg": "JSON decode error",
+                            "input": {},
+                            "ctx": {"error": e.msg},
+                        }
+                    ],
+                    body=e.doc,
+                )
+                raise validation_error from e
+            except HTTPException:
+                # If a middleware raises an HTTPException, it should be raised again
+                raise
+            except Exception as e:
+                http_error = HTTPException(
+                    status_code=400, detail="There was an error parsing the body"
+                )
+                raise http_error from e
         errors: list[Any] = []
         solved_result = solve_dependencies(
             request=request,
