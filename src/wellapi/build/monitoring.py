@@ -70,11 +70,14 @@ def _post(message):
             f"?region={region}#alarmsV2:alarm/"
             + urllib.parse.quote(name, safe="")
         )
-    body = json.dumps({"embeds": [embed]}).encode()
     req = urllib.request.Request(
         os.environ["DISCORD_WEBHOOK_URL"],
-        data=body,
-        headers={"Content-Type": "application/json"},
+        data=json.dumps({"embeds": [embed]}).encode(),
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": "aws-lambda-firehose-alerts/1.0",
+        },
+        method="POST",
     )
     urllib.request.urlopen(req, timeout=10)
 '''
