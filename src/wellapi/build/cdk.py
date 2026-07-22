@@ -56,6 +56,8 @@ class WellApiCDK(Construct):
 
         self.app_srt = app_srt
         self.handlers_dir = os.path.abspath(handlers_dir)
+        self.functions: list[_lambda.Function] = []
+        self.queues: list[sqs.Queue] = []
 
         role_name = prefix + "WellApiRole"
         api_role = iam.Role(
@@ -81,6 +83,7 @@ class WellApiCDK(Construct):
         for q in wellapi_app.queues:
             queue = sqs.Queue(self, f"{q.queue_name}Queue",
                               queue_name=f"{prefix}{q.queue_name}")
+            self.queues.append(queue)
 
         shared_layer_asset = s3_assets.Asset(
             self,
@@ -198,9 +201,11 @@ class WellApiCDK(Construct):
                 snap_start=_lambda.SnapStartConf.ON_PUBLISHED_VERSIONS if lmbd.warmup else None,
             )
 
+            self.functions.append(lambda_function)
+
             if lmbd.warmup:
                 # forces a Version artifact
-                version = lambda_function.current_version
+                _ = lambda_function.current_version
                 # https://medium.com/globant/integration-of-snapstart-enabled-lambda-functions-with-api-gateway-bf7ecceb9db8
                 lambda_function.add_alias(LAMBDA_ALIAS)
 
@@ -216,6 +221,8 @@ class WellApiCDK(Construct):
                     visibility_timeout=Duration.seconds(lmbd.timeout),
                     fifo=lmbd.fifo,
                 )
+
+                self.queues.append(queue)
 
                 sqs_event_source = lambda_event_source.SqsEventSource(
                     queue,  # type: ignore
