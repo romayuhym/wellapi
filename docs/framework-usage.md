@@ -294,4 +294,32 @@ assert response.status_code == 200
 - Path converters supported: `str`, `path`, `int`, `float`, `uuid`.
 - Security dependencies are reflected in OpenAPI `components.securitySchemes`.
 - API Gateway cache keys for GET routes can be configured with `cache_parameters=Cache(...)`.
+
+## Monitoring (CloudWatch alarms + Discord)
+
+`WellApiMonitoring` створює SNS-топік, Discord-forwarder лямбду та аларми
+для WellApi-застосунку: SQS message age (per queue), API Gateway 5XX sum,
+API Gateway 4XX rate (metric math, з порогом мінімального трафіку),
+агреговані Lambda Errors та Lambda Timeouts (metric filter "Task timed out"
+на лог-групі кожної лямбди → спільна кастомна метрика `{prefix}/Lambda`).
+
+```python
+from wellapi.build.cdk import WellApiCDK
+from wellapi.build.monitoring import WellApiMonitoring
+
+wellapi = WellApiCDK(self, "MyApp", app_srt="main:app", handlers_dir="handlers", prefix="Prod")
+WellApiMonitoring(
+    self,
+    "Monitoring",
+    wellapi=wellapi,
+    prefix="Prod",
+    discord_webhook_url="https://discord.com/api/webhooks/...",
+    # пороги опціональні: api_5xx_threshold=3, api_4xx_rate_percent=30.0,
+    # api_4xx_min_requests=20, sqs_message_age_seconds=300,
+    # lambda_errors_threshold=3, lambda_timeouts_threshold=1
+)
+```
+
+Усі аларми: period 5 хв, `treat_missing_data=NOT_BREACHING`, ALARM та OK
+стани публікуються в топік і форвардяться в Discord.
 - In the current CLI implementation, the available commands are `openapi` and `build`.
