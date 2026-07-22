@@ -316,13 +316,27 @@ class WellApiCDK(Construct):
                     json.dumps(
                         {
                             "request_id": apigw.AccessLogField.context_request_id(),
+                            "request_time": apigw.AccessLogField.context_request_time(),
+                            "request_time_epoch": apigw.AccessLogField.context_request_time_epoch(),
                             "source_ip": apigw.AccessLogField.context_identity_source_ip(),
+                            "api_key_id": apigw.AccessLogField.context_identity_api_key_id(),
                             "method": apigw.AccessLogField.context_http_method(),
                             "path": apigw.AccessLogField.context_resource_path(),
                             "request_path": apigw.AccessLogField.context_path(),
+                            "protocol": apigw.AccessLogField.context_protocol(),
                             "status": apigw.AccessLogField.context_status(),
+                            "response_length": apigw.AccessLogField.context_response_length(),
+                            "response_latency_ms": apigw.AccessLogField.context_response_latency(),
+                            "integration_latency_ms": apigw.AccessLogField.context_integration_latency(),
+                            "integration_status": apigw.AccessLogField.context_integration_status(),
+                            "error_type": apigw.AccessLogField.context_error_response_type(),
+                            "error_message": apigw.AccessLogField.context_error_message(),
+                            "validation_error": apigw.AccessLogField.context_error_validation_error_string(),
+                            "integration_error": apigw.AccessLogField.context_integration_error_message(),
                             "user_agent": apigw.AccessLogField.context_identity_user_agent(),
                             "integration_id": apigw.AccessLogField.context_aws_endpoint_request_id(),
+                            "waf_error": apigw.AccessLogField.context_waf_error(),
+                            "waf_response_code": apigw.AccessLogField.context_waf_response_code(),
                         }
                     )
                 ),
