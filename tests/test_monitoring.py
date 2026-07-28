@@ -185,6 +185,76 @@ def test_lambda_timeout_filters_and_alarm(template):
     )
 
 
+def _synth_with_order(queue_ids: list[str], fn_ids: list[str]) -> Template:
+    """Синтезує стек з чергами/функціями у заданому порядку реєстрації."""
+    app = core.App()
+    stack = core.Stack(app, "TestStack")
+    api = apigw.RestApi(stack, "Api")
+    api.root.add_method("GET")
+    functions = [
+        _lambda.Function(
+            stack,
+            fid,
+            runtime=_lambda.Runtime.PYTHON_3_12,
+            handler="index.handler",
+            code=_lambda.Code.from_inline("def handler(event, context): pass"),
+            log_group=logs.LogGroup(stack, f"{fid}Log"),
+        )
+        for fid in fn_ids
+    ]
+    queues = [sqs.Queue(stack, qid, queue_name=f"{qid}Name") for qid in queue_ids]
+    WellApiMonitoring(
+        stack,
+        "Monitoring",
+        wellapi=SimpleNamespace(api=api, functions=functions, queues=queues),
+        discord_webhook_url="https://discord.test/hook",
+        prefix="Test",
+    )
+    return Template.from_stack(stack)
+
+
+def _alarm_ids_by_queue(template: Template) -> dict:
+    """Мапа logical ID -> черга (з AlarmName) для SqsMessageAge-алармів."""
+    result = {}
+    for lid, res in template.find_resources("AWS::CloudWatch::Alarm").items():
+        name = res["Properties"].get("AlarmName")
+        if isinstance(name, dict):  # Fn::Join з GetAtt на QueueName
+            result[lid] = str(name)
+    return result
+
+
+def test_logical_ids_stable_under_registration_order():
+    """Logical ID алармів/фільтрів не залежить від порядку реєстрації.
+
+    Індексні ID (SqsMessageAge0, TimeoutFilter0, ...) ламали re-deploy:
+    зміна порядку сканування handlers/ пересувала індекси, CFN намагався
+    створити аларм з фізичним імʼям, яке ще існує під старим logical ID,
+    і падав з "already exists".
+    """
+    forward = _synth_with_order(["QA", "QB"], ["FnA", "FnB"])
+    reverse = _synth_with_order(["QB", "QA"], ["FnB", "FnA"])
+
+    assert _alarm_ids_by_queue(forward) == _alarm_ids_by_queue(reverse)
+
+    fwd_filters = sorted(forward.find_resources("AWS::Logs::MetricFilter"))
+    rev_filters = sorted(reverse.find_resources("AWS::Logs::MetricFilter"))
+    assert fwd_filters == rev_filters
+
+
+def test_sqs_alarm_name_uses_sqsage_prefix():
+    """Фізичне імʼя — SqsAge- (не SqsMessageAge-): міграція з індексної
+    епохи має створювати аларми під новими іменами, інакше CFN конфліктує
+    зі ще не видаленими старими алармами (create-before-delete)."""
+    template = _synth()
+    (alarm,) = (
+        res
+        for res in template.find_resources("AWS::CloudWatch::Alarm").values()
+        if isinstance(res["Properties"].get("AlarmName"), dict)
+    )
+    joined = alarm["Properties"]["AlarmName"]["Fn::Join"][1]
+    assert joined[0] == "TestSqsAge-"
+
+
 def test_thresholds_are_overridable():
     template = _synth(
         sqs_message_age_seconds=600,

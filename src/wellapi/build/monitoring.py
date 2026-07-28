@@ -127,12 +127,18 @@ class WellApiMonitoring(Construct):
 
         self.alarms: list[cloudwatch.Alarm] = []
 
-        for idx, queue in enumerate(wellapi.queues):
+        # Logical ID походить від node.id черги, НЕ від індексу ітерації:
+        # індексні ID пересуваються при зміні порядку реєстрації черг, і
+        # CFN падає з "already exists", бо create нового logical ID іде
+        # раніше за delete старого з тим самим фізичним імʼям. Фізичний
+        # префікс SqsAge- (а не SqsMessageAge-) — щоб міграція з індексної
+        # епохи створювала аларми під новими іменами без цього ж конфлікту.
+        for queue in wellapi.queues:
             self.alarms.append(
                 cloudwatch.Alarm(
                     self,
-                    f"SqsMessageAge{idx}",
-                    alarm_name=f"{prefix}SqsMessageAge-{queue.queue_name}",
+                    f"SqsMessageAge-{queue.node.id}",
+                    alarm_name=f"{prefix}SqsAge-{queue.queue_name}",
                     metric=queue.metric_approximate_age_of_oldest_message(
                         statistic="Maximum", period=period
                     ),
@@ -214,10 +220,10 @@ class WellApiMonitoring(Construct):
         )
 
         timeout_namespace = f"{prefix}/Lambda" if prefix else "WellApi/Lambda"
-        for idx, fn in enumerate(wellapi.functions):
+        for fn in wellapi.functions:
             logs.MetricFilter(
                 self,
-                f"TimeoutFilter{idx}",
+                f"TimeoutFilter-{fn.node.id}",
                 log_group=fn.log_group,
                 filter_pattern=logs.FilterPattern.literal('"Task timed out"'),
                 metric_namespace=timeout_namespace,

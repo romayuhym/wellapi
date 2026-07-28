@@ -32,8 +32,10 @@ def load_handlers(handlers_dir: str):
     # Додаємо шлях до директорії у sys.path для імпорту
     sys.path.insert(0, str(base_path))
 
-    # Імпортуємо всі Python файли з директорії
-    for file_path in handlers_path.glob("*.py"):
+    # Імпортуємо всі Python файли з директорії. sorted() — порядок glob
+    # залежить від файлової системи; від порядку імпорту залежить порядок
+    # реєстрації черг/функцій, а отже і порядок ресурсів у CDK-шаблоні.
+    for file_path in sorted(handlers_path.glob("*.py")):
         if file_path.stem == "__init__":
             continue
 
