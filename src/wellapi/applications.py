@@ -246,7 +246,11 @@ class WellApi:
         scope["app"] = self
         await handel_local(scope, receive, send)
 
-    def build_middleware_stack(self, app: Callable) -> Callable:
+    def build_middleware_stack(
+        self,
+        app: Callable,
+        type_: Literal["endpoint", "queue", "job"] = "endpoint",
+    ) -> Callable:
         debug = self.debug
         error_handler = None
         exception_handlers: dict[
@@ -259,24 +263,35 @@ class WellApi:
             else:
                 exception_handlers[key] = value
 
-        middleware = (
-            [Middleware(ServerErrorMiddleware, handler=error_handler, debug=debug)]
-            + self.user_middleware
-            + [
-                Middleware(
-                    ExceptionMiddleware, handlers=exception_handlers, debug=debug
-                )
-            ]
-        )
+        if type_ == "endpoint":
+            middleware = (
+                [Middleware(ServerErrorMiddleware, handler=error_handler, debug=debug)]
+                + self.user_middleware
+                + [
+                    Middleware(
+                        ExceptionMiddleware, handlers=exception_handlers, debug=debug
+                    )
+                ]
+            )
+            # Insert telemetry just after the server error middleware so it wraps
+            # app logic but still benefits from top-level error handling.
+            telemetry_index = 1
+        else:
+            # Queue/job lambdas: converting an exception into a response is HTTP
+            # semantics only. Here a returned "500" still makes the AWS invocation
+            # SUCCEED — SQS would delete the message instead of redelivering it,
+            # and EventBridge would record success. No response-converting
+            # middleware: exceptions must escape so the invocation fails.
+            middleware = list(self.user_middleware)
+            # Telemetry wraps everything; it records the exception and re-raises.
+            telemetry_index = 0
 
-        # Insert telemetry just after the server error middleware so it wraps
-        # app logic but still benefits from top-level error handling.
         if self.telemetry is not None:
             # Import lazily to avoid requiring telemetry extras unless used.
             from wellapi.telemetry.middleware import TelemetryMiddleware
 
             middleware.insert(
-                1,
+                telemetry_index,
                 Middleware(
                     TelemetryMiddleware,
                     handle=self.telemetry,
@@ -293,7 +308,7 @@ class WellApi:
         lambda_ = Lambda(*args, **kwargs)
         self.lambdas.append(lambda_)
 
-        return self.build_middleware_stack(lambda_.app)
+        return self.build_middleware_stack(lambda_.app, type_=lambda_.type_)
 
     def add_exception_handler(
         self,

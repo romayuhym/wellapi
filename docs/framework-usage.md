@@ -188,6 +188,14 @@ def validation_exception_handler(request, exc):
     return ResponseAPIGateway({"detail": exc.errors()}, status_code=422)
 ```
 
+Exception handlers apply to **HTTP lambdas only**. Queue (`@app.sqs`) and job
+(`@app.job`) lambdas never convert an exception into a response: a returned
+"500" would still count as a successful AWS invocation — SQS would delete the
+message instead of redelivering it. An unhandled exception in a queue/job
+handler escapes the lambda, the invocation fails, and SQS/EventBridge retry
+semantics apply. Telemetry (if enabled) records the exception before it
+propagates.
+
 ## 8. SQS and Scheduled Jobs
 
 ```python
